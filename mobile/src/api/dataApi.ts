@@ -376,6 +376,28 @@ export async function findProdutoByBarra(busca: string): Promise<Produto[]> {
   const result = await listProdutos({ busca, limit: 10 });
   return result.data;
 }
+
+/**
+ * Busca produtos por uma lista de códigos (em lotes de 100).
+ * Usado no download mobile para buscar produtos dos pedidos + estoque em lote.
+ */
+export async function fetchProdutosByCodigos(codigos: number[]): Promise<Produto[]> {
+  if (!codigos.length) return [];
+
+  const all: Produto[] = [];
+  const TAMANHO_LOTE = 100;
+
+  for (let i = 0; i < codigos.length; i += TAMANHO_LOTE) {
+    const lote = codigos.slice(i, i + TAMANHO_LOTE);
+    const query = `codigos=${lote.join(',')}&limit=500`;
+    const response = await api.get<{ success: boolean; data: Produto[]; pagination: Pagination }>(
+      `/api/data/produtos?${query}`,
+    );
+    all.push(...PaginatedResponseSchema(ProdutoSchema).parse(response).data);
+  }
+
+  return all;
+}
 /**
  * SCHEMAS ZOD - DESOSSA E MIÚDOS
  * ===========================================

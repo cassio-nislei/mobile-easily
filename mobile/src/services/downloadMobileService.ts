@@ -2,7 +2,7 @@ import {
   fetchAllPedidos,
   fetchItensByPedido,
   findClienteByCodigo,
-  findProdutoByCodigo,
+  fetchProdutosByCodigos,
   fetchAllEstoque,
   type Cliente as ClienteApi,
   type Item as ItemApi,
@@ -81,20 +81,27 @@ export async function baixarCadastrosParaMobile(): Promise<{
     (cliente): cliente is ClienteApi => cliente !== null,
   );
 
-  const codigosProdutos = [...new Set(itens
-    .map((item) => item.codproduto)
-    .filter((codigo): codigo is number => codigo != null))];
-  const produtos = (await Promise.all(codigosProdutos.map(findProdutoByCodigo))).filter(
-    (produto): produto is ProdutoApi => produto !== null,
-  );
-  const nomesProdutos = new Map<string, string | null>();
-  produtos.forEach((produto) => nomesProdutos.set(String(produto.codproduto), produto.descricao));
-
   // Baixar estoque (C000100) - todos os dados da tabela local, já filtrados pelo backend
   // O backend filtra por USA_BALANCA = 1 no sincronismo Firebird→SQLite.
   // Erro aqui NÃO é engolido: sem estoque o relatório local fica vazio e o
   // usuário precisa saber que a carga falhou, não que veio zero saldo.
+  // Movido para antes dos produtos para extrair códigos e expandir a lista.
   const estoques: EstoqueItem[] = await fetchAllEstoque();
+
+  // REGRA: Produtos vêm de duas fontes:
+  // 1. Itens de pedidos (codProduto dos itens baixados)
+  // 2. Produtos que têm estoque (USA_BALANCA = '1')
+  const codigosProdutosPedidos = new Set(
+    itens.map((item) => item.codproduto).filter((codigo): codigo is number => codigo != null),
+  );
+  const codigosProdutosEstoque = new Set(
+    estoques.map((e) => parseInt(String(e.codproduto), 10)).filter((c) => Number.isFinite(c)),
+  );
+  const codigosProdutos = [...new Set([...codigosProdutosPedidos, ...codigosProdutosEstoque])];
+
+  const produtos = await fetchProdutosByCodigos(codigosProdutos);
+  const nomesProdutos = new Map<string, string | null>();
+  produtos.forEach((produto) => nomesProdutos.set(String(produto.codproduto), produto.descricao));
 
   // As consultas acima já foram concluídas no servidor configurado. Só então
   // substituímos o espelho local, para que registros de um servidor anterior
