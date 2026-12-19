@@ -1,0 +1,323 @@
+/**
+ * Validação de runtime da TELA de Pesagem Manual (componente real).
+ *
+ * Complementa os scripts que validam os repositórios: aqui a tela real é
+ * montada no react-test-renderer e as interações são disparadas como no
+ * aparelho (digitar produto, quantidade, peso, gravar).
+ *
+ * Regras verificadas:
+ * 1. O campo "Peso (kg)" começa VAZIO (comportamento original da tela).
+ * 2. Digitação progressiva por dígitos: cada dígito entra pela direita e os
+ *    anteriores deslizam para a esquerda — 1 -> "0,01", 5 -> "0,15",
+ *    0 -> "1,50", 2 -> "15,02"; o cursor fica no fim (prop `selection`).
+ * 3. O backspace desfaz o último dígito.
+ * 4. O peso gravado na EMBARQUE é o valor final digitado (15,02 kg).
+ * 5. Nada mais mudou: o botão, as mensagens de erro e o reset (peso volta
+ *    a vazio, quantidade a 0) continuam como antes.
+ *
+ * Uso (na pasta mobile/):
+ *   node --experimental-transform-types --import ./scripts/hooks-app.mjs scripts/validar-pesagem-manual-tela-runtime.mts
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import React, { act } from 'react';
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+const diretorioBanco = path.join(os.tmpdir(), `easily-validacao-pesagem-manual-${process.pid}`);
+fs.rmSync(diretorioBanco, { recursive: true, force: true });
+process.env.EASILY_SQLITE_DIR = diretorioBanco;
+
+const { initDatabase, fecharDatabase } = await import('../src/db/database.ts');
+const { default: AppProvider } = await import('../src/context/AppContext.tsx');
+const { default: PesagemManualScreen } = await import('../src/components/PesagemManualScreen.tsx');
+const { listarEmbarquesPorNome } = await import('../src/db/repositorios/embarques.ts');
+const { obterDataLocalISO } = await import('../src/utils/datasProducao.ts');
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const TestRenderer = (await import('react-test-renderer')) as any;
+
+type NoJson = {
+  type?: string;
+  props?: Record<string, unknown>;
+  children?: Array<NoJson | string | number>;
+};
+
+function textosDe(no: NoJson | string | number | null | undefined): string[] {
+  if (no === null || no === undefined) return [];
+  if (typeof no === 'string' || typeof no === 'number') return [String(no)];
+  const proprio = typeof no.children === 'string' ? [no.children] : [];
+  const filhos = Array.isArray(no.children) ? no.children : [];
+  return [...proprio, ...filhos.flatMap(textosDe)];
+}
+
+function achar(
+  no: NoJson | string | number | null | undefined,
+  tipo: string,
+  texto?: string,
+): NoJson | null {
+  if (!no || typeof no !== 'object') return null;
+  if (no.type === tipo && (!texto || textosDe(no).join('').includes(texto))) return no;
+  for (const filho of Array.isArray(no.children) ? no.children : []) {
+    const encontrado = achar(filho, tipo, texto);
+    if (encontrado) return encontrado;
+  }
+  return null;
+}
+
+function arvore(raiz: unknown): NoJson | null {
+  return (raiz as { toJSON: () => NoJson | null }).toJSON();
+}
+
+let passou = 0;
+const falhas: string[] = [];
+
+function conferir(nome: string, condicao: boolean, detalhe?: string): void {
+  if (condicao) {
+    passou += 1;
+    console.log(`  ok  ${nome}`);
+  } else {
+    falhas.push(nome);
+    console.error(`  FALHOU  ${nome}${detalhe ? ` — ${detalhe}` : ''}`);
+  }
+}
+
+await initDatabase();
+
+const hojeISO = obterDataLocalISO();
+const CODIGO_PEDIDO = '123456';
+const CODIGO_CLIENTE = '000001';
+
+/** Monta a tela de pesagem manual dentro do AppProvider (o contexto é real). */
+async function montarPesagem() {
+  let raiz: any;
+  await act(async () => {
+    raiz = TestRenderer.create(
+      React.createElement(
+        AppProvider,
+        null,
+        React.createElement(PesagemManualScreen, {
+          codigoFiltro: CODIGO_PEDIDO,
+          codClienteFiltro: CODIGO_CLIENTE,
+          dataFiltro: hojeISO,
+          mudarTela: () => undefined,
+        }),
+      ),
+    );
+  });
+  return raiz;
+}
+
+/** Digitação em um TextInput. */
+function digitar(no: NoJson | null, valor: string): void {
+  assert.ok(no?.props?.onChangeText, 'TextInput sem onChangeText');
+  act(() => {
+    (no!.props!.onChangeText as (v: string) => void)(valor);
+  });
+}
+
+/**
+ * Digitação progressiva no campo "Peso (kg)": o campo recebe o texto
+ * nativo completo (valor atual + dígito), porque o handler compara o
+ * comprimento do texto recebido com o valor exibido para saber se houve
+ * digitação ou backspace.
+ */
+function digitarPeso(no: NoJson | null, digito: string): void {
+  assert.ok(no?.props?.onChangeText, 'TextInput de peso sem onChangeText');
+  const atual = String(no?.props?.value ?? '');
+  digitar(no, atual + digito);
+}
+
+/** Backspace: o texto nativo chega encurtado. */
+function apagarPeso(no: NoJson | null): void {
+  assert.ok(no?.props?.onChangeText, 'TextInput de peso sem onChangeText');
+  const atual = String(no?.props?.value ?? '');
+  digitar(no, atual.slice(0, -1));
+}
+
+/** Dispara o onPress de um Pressable. */
+function apertar(no: NoJson | null): void {
+  assert.ok(no?.props?.onPress, 'Pressable sem onPress');
+  act(() => {
+    (no!.props!.onPress as () => void)();
+  });
+}
+
+/** Coleta os nós de um tipo da árvore renderizada. */
+function coletar(no: NoJson | null, tipo: string): NoJson[] {
+  const achados: NoJson[] = [];
+  if (!no || typeof no !== 'object') return achados;
+  if (no.type === tipo) achados.push(no);
+  for (const filho of Array.isArray(no.children) ? no.children : []) {
+    achados.push(...coletar(filho, tipo));
+  }
+  return achados;
+}
+
+/** O botão de gravar (o rótulo vira "✓ Salvo com Sucesso" enquanto salva). */
+function botaoAdicionar(arv: NoJson | null): NoJson | null {
+  return (
+    achar(arv, 'pressable', 'Adicionar Registro') ??
+    achar(arv, 'pressable', 'Salvo com Sucesso')
+  );
+}
+
+/**
+ * Os campos do formulário: código do produto, quantidade e peso.
+ * O input de busca do dropdown ("Buscar por nome ou código...") é ignorado.
+ */
+function camposDoFormulario(arv: NoJson | null) {
+  const inputs = coletar(arv, 'text-input').filter(
+    (c) => !String(c.props?.placeholder ?? '').includes('Buscar por nome'),
+  );
+  const codigo = inputs.find((c) =>
+    String(c.props?.placeholder ?? '').includes('código do produto'),
+  );
+  const resto = inputs.filter((c) => c !== codigo);
+  return { codigo, quantidade: resto[0], peso: resto[1] };
+}
+
+console.log(`\n[tela pesagem manual] hoje=${hojeISO} pedido=${CODIGO_PEDIDO}\n`);
+
+let raiz: any;
+try {
+  raiz = await montarPesagem();
+  let arv = arvore(raiz);
+
+  // ---------------------------------------------------------------
+  // 1. Estado inicial: peso VAZIO (comportamento original da tela)
+  // ---------------------------------------------------------------
+  let campos = camposDoFormulario(arv);
+  assert.ok(campos.peso, 'campo de peso não encontrado');
+  assert.ok(campos.quantidade, 'campo de quantidade não encontrado');
+  assert.ok(campos.codigo, 'campo de código do produto não encontrado');
+
+  conferir('1a. peso começa vazio (sem valor padrão)', campos.peso.props?.value === '');
+  conferir('1b. quantidade começa vazia', campos.quantidade.props?.value === '');
+
+  // ---------------------------------------------------------------
+  // 2. Guarda de peso <= 0 (comportamento original preservado)
+  // ---------------------------------------------------------------
+  digitar(campos.codigo, '123456');
+  digitar(campos.quantidade, '3');
+  arv = arvore(raiz);
+  const botao = botaoAdicionar(arv);
+  assert.ok(botao?.props?.onPress, 'botão "+ Adicionar Registro" sem onPress');
+  apertar(botao);
+  arv = arvore(raiz);
+
+  conferir(
+    '2a. peso vazio é rejeitado com "Peso deve ser maior que zero"',
+    textosDe(arv).join(' ').includes('Peso deve ser maior que zero'),
+  );
+  conferir(
+    '2b. nada foi gravado com peso vazio',
+    listarEmbarquesPorNome(CODIGO_PEDIDO).length === 0,
+    `registros=${listarEmbarquesPorNome(CODIGO_PEDIDO).length}`,
+  );
+
+  // ---------------------------------------------------------------
+  // 3. Digitação progressiva: 1 -> 0,01 -> 0,15 -> 1,50 -> 15,02
+  // ---------------------------------------------------------------
+  campos = camposDoFormulario(arv);
+  digitarPeso(campos.peso, '1');
+  arv = arvore(raiz);
+  campos = camposDoFormulario(arv);
+  conferir('3a. dígito 1 -> "0,01"', campos.peso.props?.value === '0,01', String(campos.peso.props?.value));
+
+  digitarPeso(campos.peso, '5');
+  arv = arvore(raiz);
+  campos = camposDoFormulario(arv);
+  conferir('3b. dígito 5 -> "0,15"', campos.peso.props?.value === '0,15', String(campos.peso.props?.value));
+
+  digitarPeso(campos.peso, '0');
+  arv = arvore(raiz);
+  campos = camposDoFormulario(arv);
+  conferir('3c. dígito 0 -> "1,50"', campos.peso.props?.value === '1,50', String(campos.peso.props?.value));
+
+  digitarPeso(campos.peso, '2');
+  arv = arvore(raiz);
+  campos = camposDoFormulario(arv);
+  conferir('3d. dígito 2 -> "15,02"', campos.peso.props?.value === '15,02', String(campos.peso.props?.value));
+
+  // cursor fixado no fim do texto
+  const selecao = campos.peso.props?.selection as
+    | { start: number; end: number }
+    | undefined;
+  conferir(
+    '3e. cursor fixo no fim do campo',
+    selecao?.start === 5 && selecao?.end === 5,
+    JSON.stringify(selecao),
+  );
+
+  // ---------------------------------------------------------------
+  // 4. Backspace desfaz o último dígito
+  // ---------------------------------------------------------------
+  apagarPeso(campos.peso);
+  arv = arvore(raiz);
+  campos = camposDoFormulario(arv);
+  conferir('4a. backspace -> "1,50"', campos.peso.props?.value === '1,50', String(campos.peso.props?.value));
+
+  apagarPeso(campos.peso);
+  arv = arvore(raiz);
+  campos = camposDoFormulario(arv);
+  conferir('4b. backspace -> "0,15"', campos.peso.props?.value === '0,15', String(campos.peso.props?.value));
+
+  // refaz o peso final esperado
+  digitarPeso(campos.peso, '0');
+  arv = arvore(raiz);
+  campos = camposDoFormulario(arv);
+  digitarPeso(campos.peso, '2');
+  arv = arvore(raiz);
+  campos = camposDoFormulario(arv);
+  conferir('4c. peso refeito -> "15,02"', campos.peso.props?.value === '15,02', String(campos.peso.props?.value));
+
+  // ---------------------------------------------------------------
+  // 5. Gravação com o peso progressivo + reset original
+  // ---------------------------------------------------------------
+  const botaoGravar = botaoAdicionar(arvore(raiz));
+  assert.ok(botaoGravar?.props?.onPress, 'botão "+ Adicionar Registro" sem onPress');
+  await act(async () => {
+    (botaoGravar!.props!.onPress as () => void)();
+  });
+  arv = arvore(raiz);
+
+  const registros = listarEmbarquesPorNome(CODIGO_PEDIDO);
+  conferir('5a. um registro gravado na EMBARQUE', registros.length === 1, `registros=${registros.length}`);
+  conferir(
+    '5b. peso gravado = 15,02 kg',
+    Math.abs((registros[0]?.QTDEKG ?? 0) - 15.02) < 0.0001,
+    `peso=${registros[0]?.QTDEKG}`,
+  );
+  conferir(
+    '5c. quantidade gravada = 3',
+    (registros[0]?.QTDEPC ?? 0) === 3,
+    `qtde=${registros[0]?.QTDEPC}`,
+  );
+  conferir(
+    '5d. a lista da tela mostra "15,02 kg"',
+    textosDe(arv).join(' ').includes('15,02 kg'),
+  );
+
+  campos = camposDoFormulario(arv);
+  conferir('5e. peso volta a vazio após gravar', campos.peso.props?.value === '', String(campos.peso.props?.value));
+  conferir('5f. quantidade volta a vazia após gravar', campos.quantidade.props?.value === '');
+} finally {
+  if (raiz) {
+    act(() => {
+      raiz.unmount();
+    });
+  }
+  fecharDatabase();
+  fs.rmSync(diretorioBanco, { recursive: true, force: true });
+}
+
+console.log(`\n${passou}/${passou + falhas.length} verificações passaram`);
+if (falhas.length > 0) {
+  console.error(`\nFalhas:\n${falhas.map((f) => `  - ${f}`).join('\n')}`);
+  process.exit(1);
+}
+console.log('Tela de Pesagem Manual validada em runtime: peso vazio no início, digitação progressiva (0,01 / 0,15 / 1,50 / 15,02), backspace, gravação e reset OK.');
+process.exit(0);

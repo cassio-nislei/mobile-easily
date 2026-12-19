@@ -1,0 +1,22 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    // Só o que o app usa globalmente — evita que os @types/node exigidos
+    // pelos scripts de validação vazeem globais do Node (setTimeout/fetch
+    // com assinatura Node) para o compile do app.
+    "types": ["react"]
+  },
+  // scripts/ = ferramental Node de validação (hooks de módulo, stubs da
+  // fronteira nativa, react-test-renderer) — outro ambiente, outro
+  // type-check: tsconfig.validacao.json.
+  "exclude": [
+    "${configDir}/node_modules",
+    "${configDir}/babel.config.js",
+    "${configDir}/metro.config.js",
+    "${configDir}/jest.config.js",
+    "${configDir}/android",
+    "${configDir}/ios",
+    "${configDir}/scripts"
+  ]
+}

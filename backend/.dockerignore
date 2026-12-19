@@ -1,0 +1,47 @@
+# ===========================================
+# .dockerignore - Arquivos excluídos do build Docker
+# ===========================================
+
+# Git
+.git
+.gitignore
+
+# Dependencies
+node_modules
+
+# Environment files (não versionar .env real!)
+.env
+.env.local
+.env.production
+
+# Logs
+logs/
+*.log
+
+# Test files
+tests/
+coverage/
+vitest.config.mjs
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Documentation (opcional - remova se quiser no container)
+README.md
+ANALISE_SISTEMA_PESAGEM.md
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Misc
+*.md
+!.env.example

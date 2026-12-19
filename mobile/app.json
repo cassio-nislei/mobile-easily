@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "App Easily Pesagem",
+    "slug": "app-easily-pesagem",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F0F2F5",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.easily.pesagem",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.easily.pesagem",
+      "adaptiveIcon": {
+        "backgroundColor": "#1F3B56",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permita que o App Easily Pesagem use a câmera para ler etiquetas da balança.",
+          "barcodeScannerEnabled": true,
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-audio",
+      "./plugins/withCleartextTraffic",
+      "expo-asset"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b415051f-6e27-4c41-a4cb-25bd7233554c"
+      }
+    }
+  }
+}

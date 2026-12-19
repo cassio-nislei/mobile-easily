@@ -1,0 +1,968 @@
+/**
+ * Lançamento de Desossa e Miúdos — tela única com alternância de tabela.
+ *
+ * - Toggle DESSOA (ESQUERDA, verde) / MIÚDOS (DIREITA, laranja) com lados
+ *   coloridos em vez de rótulos ligado/desligado. Escolhe DESOSSA ou MIUDOS
+ *   como tabela de destino. Desossa/miudos são ENTRADA no Firebird — não têm
+ *   nenhuma relação com embarque (saída).
+ * - Dois modos de entrada:
+ *   • Manual: código do produto (com busca dropdown), quantidade e peso
+ *     (decimal-pad, vírgula pt-BR).
+ *   • Automático: leitura de GTIN-13 por câmera para localizar o produto
+ *     por CODBARRA; depois o usuário digita peso e quantidade.
+ * - Lista de lançamentos abaixo do formulário. Sem seção de resumo.
+ * - Grava em DESOSSA (desossa) ou MIUDOS (miudos) conforme o toggle, com
+ *   endpoints de sincronismo próprios (/api/data/desossa e /api/data/miudos).
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import type { Screen } from '../types';
+import { interpretarEtiquetaBalanca } from '../utils/etiquetaBalanca';
+import { extrairDiaMesDeISO, formatarDataISO, obterDataLocalISO } from '../utils/datasProducao';
+import {
+  buscarProdutoPorCodigo,
+  buscarProdutoPorCodigoBarra,
+  buscarProdutos,
+} from '../db/repositorios/produtos';
+import { buscarNomeProdutoDoPedido } from '../db/repositorios/pedidos';
+import {
+  salvarLancamentoDesossa,
+  excluirDesossaPorGtin,
+  listarDesossa,
+  listarDesossaPorNome,
+} from '../db/repositorios/desossaMiudos';
+import {
+  salvarLancamentoMiudos,
+  excluirMiudosPorGtin,
+  listarMiudos,
+  listarMiudosPorNome,
+} from '../db/repositorios/desossaMiudos';
+import {
+  listDesossa,
+  getDesossaByCodigo,
+  createDesossa,
+  getDesossaPendentes,
+  getDesossaStatusCount,
+  listMiudos,
+  getMiudosByCodigo,
+  createMiudos,
+  getMiudosPendentes,
+  getMiudosStatusCount,
+} from '../api/dataApi';
+import { useBattery } from '../hooks/useBattery';
+import Icone from './Icone';
+import PesagemCameraScanner from './PesagemCameraScanner';
+
+interface LancamentoDesossaMiudosScreenProps {
+  mudarTela: (tela: Screen) => void;
+  codigoFiltro: string | null;
+  codClienteFiltro: string | null;
+  dataFiltro: string | null;
+}
+
+interface RegistroLancamento {
+  codigo: string;
+  etiqueta: {
+    CODPRODUTO: string;
+    QTDE: number;
+    PESOKG: number;
+    DATAPRODUCAO: string;
+  };
+  produtoNome: string;
+  codigoProduto: string;
+  dataHora: string;
+  codigoLancamento: number;
+}
+
+type ModoTabela = 'desossa' | 'miudos';
+type ModoEntrada = 'manual' | 'scanner';
+type ModoScanner = 'ler' | 'digitar';
+
+type ErroLancamento = { mensagem: string } | null;
+
+const BEEP_SCANNER =
+  'data:audio/wav;base64,UklGRiQFAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAFAAAAAGkWiSLPHvEMI/VR4h/d7+fL/aoUDSLPH/gOQveP4+rcX+aY+9YScCGwIPAQavnp5Njc6eRq+fAQsCBwIdYSmPtf5urcj+NC9/gOzx8NIqoUy/3v5x/dUeIj9fEMzx6JImkWAACX6XfdMeEP890Krx3hIhEYNQJW6/PdMeAI8b4IcRwWI6EZaAQq7ZDeUN8Q75YGFxsoIxcblgYQ71DfkN4q7WgEoRkWI3EcvggI8THg891W6zUCERjhIq8d3QoP8zHhd92X6QAAaRaJIs8e8Qwj9VHiH93v58v9qhQNIs8f+A5C94/j6txf5pj71hJwIbAg8BBq+enk2Nzp5Gr58BCwIHAh1hKY+1/m6tyP40L3+A7PHw0iqhTL/e/nH91R4iP18QzPHokiaRYAAJfpd90x4Q/z3QqvHeEiERg1Albr890x4AjxvghxHBYjoRloBCrtkN5Q3xDvlgYXGygjFxuWBhDvUN+Q3irtaAShGRYjcRy+CAjxMeDz3VbrNQIRGOEirx3dCg/zMeF33ZfpAABpFokizx7xDCP1UeIf3e/ny/2qFA0izx/4DkL3j+Pq3F/mmPvWEnAhsCDwEGr56eTY3OnkavnwELAgcCHWEpj7X+bq3I/jQvf4Ds8fDSKqFMv97+cf3VHiI/XxDM8eiSJpFgAAl+l33THhD/PdCq8d4SIRGDUCVuvz3THgCPG+CHEcFiOhGWgEKu2Q3lDfEO+WBhcbKCMXG5YGEO9Q35DeKu1oBKEZFiNxHL4ICPEx4PPdVus1AhEY4SKvHd0KD/Mx4Xfdl+kAAGkWiSLPHvEMI/VR4h/d7+fL/aoUDSLPH/gOQveP4+rcX+aY+9YScCGwIPAQavnp5Njc6eRq+fAQsCBwIdYSmPtf5urcj+NC9/gOzx8NIg==';
+
+const formatarPeso = (valor: number) => `${valor.toFixed(2).replace('.', ',')} kg`;
+
+const parseNumeroBR = (valor: string) => parseFloat(valor.replace(',', '.')) || 0;
+
+/** Gera um GTINFRIGO único (20 dígitos, padrão de etiqueta da balança). */
+const gerarGtinFrigoUnico = (
+  codProduto: string,
+  qtde: number,
+  peso: number,
+  dataProducaoISO: string,
+) => {
+  const qtdeStr = String(qtde).padStart(2, '0');
+  const pesoStr = String(Math.round(peso * 100)).padStart(4, '0');
+  const producao = extrairDiaMesDeISO(dataProducaoISO);
+  const aleatorio = String(Math.floor(1000 + Math.random() * 9000));
+  const codigo = `${codProduto}${qtdeStr}${pesoStr}${producao}${aleatorio}`;
+  const existentes = new Set(
+    listarDesossa(10000)
+      .concat(listarMiudos(10000))
+      .map((e: { GTINFRIGO?: string | null }) => e.GTINFRIGO)
+      .filter(Boolean),
+  );
+  for (let tentativa = 0; tentativa < 100; tentativa += 1) {
+    if (!existentes.has(codigo)) return codigo;
+    // Tenta um novo aleatório em caso de colisão.
+    const novoAleatorio = String(Math.floor(1000 + Math.random() * 9000));
+    return `${codProduto}${qtdeStr}${pesoStr}${producao}${novoAleatorio}`;
+  }
+  throw new Error('Não foi possível gerar um código único. Tente novamente.');
+};
+
+const LancamentoDesossaMiudosScreen: React.FC<LancamentoDesossaMiudosScreenProps> = ({
+  mudarTela,
+  codigoFiltro,
+  codClienteFiltro,
+  dataFiltro,
+}) => {
+  const { rotulo: rotuloBateria } = useBattery();
+  const [inicioLancamento] = useState(() => {
+    const agora = new Date();
+    return `${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')}`;
+  });
+
+  const codigo = codigoFiltro ?? '';
+  const codCliente = codClienteFiltro ?? '';
+  const data = dataFiltro ?? '';
+
+  // Toggle DESSOA / MIÚDOS — escolhe a tabela de destino.
+  const [modoTabela, setModoTabela] = useState<ModoTabela>('desossa');
+  // Modo de entrada: manual (digitação) ou scanner (câmera GTIN-13).
+  const [modoEntrada, setModoEntrada] = useState<ModoEntrada>('manual');
+  // No modo scanner: 'ler' (câmera) ou 'digitar' (teclado).
+  const [modoScanner, setModoScanner] = useState<ModoScanner>('ler');
+
+  const [salvando, setSalvando] = useState(false);
+  const [erroLancamento, setErroLancamento] = useState<ErroLancamento>(null);
+  const [dataProducaoISO, setDataProducaoISO] = useState(() => obterDataLocalISO());
+
+  // --- Estados do formulário manual ---
+  const [codigoProdutoDigitado, setCodigoProdutoDigitado] = useState('');
+  const [produtoNomeEncontrado, setProdutoNomeEncontrado] = useState('');
+  const [quantidade, setQuantidade] = useState(0);
+  const [pesoTexto, setPesoTexto] = useState('');
+  const peso = parseNumeroBR(pesoTexto);
+
+  // Estados para busca de produtos (dropdown manual)
+  const [mostrarBuscaProdutos, setMostrarBuscaProdutos] = useState(false);
+  const [termoBuscaProduto, setTermoBuscaProduto] = useState('');
+  const [produtosEncontrados, setProdutosEncontrados] = useState<
+    Array<{ CODIGO: string; PRODUTO: string }>
+  >([]);
+  const [buscandoProdutos, setBuscandoProdutos] = useState(false);
+
+  // --- Estados do scanner GTIN-13 ---
+  const [codigoDigitado, setCodigoDigitado] = useState('');
+  const [scannerAtivo, setScannerAtivo] = useState(false);
+  const [produtoGtin, setProdutoGtin] = useState<{
+    CODIGO: string;
+    PRODUTO: string | null;
+    CODBARRA: string | null;
+  } | null>(null);
+  const [statusLeitura, setStatusLeitura] = useState<'aguardando' | 'lendo' | 'lido' | 'invalido'>(
+    'aguardando',
+  );
+  const [codigoLido, setCodigoLido] = useState('');
+
+  const [registros, setRegistros] = useState<RegistroLancamento[]>([]);
+
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const scannerAtivoRef = useRef(false);
+  const processandoScannerRef = useRef(false);
+  const codigosVisiveisRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const playerBeep = useAudioPlayer(BEEP_SCANNER);
+
+  useEffect(() => {
+    void setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'mixWithOthers' });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      scannerAtivoRef.current = false;
+      processandoScannerRef.current = false;
+      limparCodigosVisiveis();
+      timers.current.forEach(clearTimeout);
+    };
+  }, []);
+
+  // Carrega lançamentos já gravados para o pedido selecionado, na tabela ativa.
+  useEffect(() => {
+    if (!codigoFiltro) {
+      setRegistros([]);
+      return;
+    }
+    const lancamentos =
+      modoTabela === 'desossa'
+        ? listarDesossaPorNome(codigoFiltro)
+        : listarMiudosPorNome(codigoFiltro);
+    const novosRegistros: RegistroLancamento[] = [];
+    for (const e of lancamentos) {
+      const codProduto = e.CODIGOPRODUTO ?? '';
+      const qtde = e.QTDEPC ?? 0;
+      const pesoKg = e.QTDEKG ?? 0;
+      const etiquetaInterpretada = interpretarEtiquetaBalanca(e.GTINFRIGO ?? '');
+      const dataProducao = etiquetaInterpretada?.DATAPRODUCAO ?? '';
+      const etiqueta = {
+        CODPRODUTO: codProduto,
+        QTDE: qtde,
+        PESOKG: pesoKg,
+        DATAPRODUCAO: dataProducao,
+      };
+      const nomeProdutoPedido = buscarNomeProdutoDoPedido(codigoFiltro, codProduto);
+      const produto = buscarProdutoPorCodigo(codProduto);
+      const dataHora = e.DATAEMISSAO
+        ? `${e.DATAEMISSAO}${e.HORA ? ' ' + e.HORA : ''}`
+        : '';
+      novosRegistros.push({
+        codigo: e.GTINFRIGO ?? '',
+        etiqueta,
+        produtoNome: nomeProdutoPedido ?? produto?.PRODUTO ?? codProduto,
+        codigoProduto: codProduto,
+        dataHora,
+        codigoLancamento: e.CODIGO ?? 0,
+      });
+    }
+    setRegistros(novosRegistros);
+  }, [codigoFiltro, codClienteFiltro, dataFiltro, modoTabela]);
+
+  // Atualiza com dados do backend (se online)
+  useEffect(() => {
+    if (!codigoFiltro) return;
+
+    const fetchFromApi = async () => {
+      try {
+        const params = { codProduto: codigoFiltro, limit: 100 };
+        let response;
+        if (modoTabela === 'desossa') {
+          response = await listDesossa(params);
+        } else {
+          response = await listMiudos(params);
+        }
+
+        if (response.data && response.data.length > 0) {
+          const novosRegistros: RegistroLancamento[] = [];
+          for (const e of response.data) {
+            const codProduto = e.codigoProduto ?? '';
+            const qtde = e.qtdePc ?? 0;
+            const pesoKg = e.qtdeKg ?? 0;
+            const etiquetaInterpretada = interpretarEtiquetaBalanca(e.gtinFrigo ?? '');
+            const dataProducao = etiquetaInterpretada?.DATAPRODUCAO ?? '';
+            const etiqueta = {
+              CODPRODUTO: codProduto,
+              QTDE: qtde,
+              PESOKG: pesoKg,
+              DATAPRODUCAO: dataProducao,
+            };
+            const nomeProduto = buscarNomeProdutoDoPedido(codigoFiltro, codProduto);
+            const produto = buscarProdutoPorCodigo(codProduto);
+            const dataEmissao = e.dataEmissao ?? '';
+            const hora = e.hora ?? '';
+            const dataHora = dataEmissao
+              ? `${dataEmissao}${hora ? ' ' + hora : ''}`
+              : '';
+            novosRegistros.push({
+              codigo: e.gtinFrigo ?? '',
+              etiqueta,
+              produtoNome: nomeProduto ?? produto?.PRODUTO ?? codProduto,
+              codigoProduto: codProduto,
+              dataHora,
+              codigoLancamento: e.codigo ?? 0,
+            });
+          }
+          setRegistros(novosRegistros);
+        }
+      } catch {
+        // API failed, keep local data
+      }
+    };
+
+    fetchFromApi();
+  }, [codigoFiltro, codClienteFiltro, dataFiltro, modoTabela]);
+
+  const limparCodigosVisiveis = () => {
+    codigosVisiveisRef.current.forEach(clearTimeout);
+    codigosVisiveisRef.current.clear();
+  };
+
+  const pararScanner = () => {
+    scannerAtivoRef.current = false;
+    processandoScannerRef.current = false;
+    limparCodigosVisiveis();
+    setScannerAtivo(false);
+    setStatusLeitura('aguardando');
+  };
+
+  // --- Busca de produtos (manual) ---
+
+  const buscarProduto = (cod: string) => {
+    const nomeProdutoPedido = codigoFiltro
+      ? buscarNomeProdutoDoPedido(codigoFiltro, cod)
+      : null;
+    const produto = buscarProdutoPorCodigo(cod);
+    if (nomeProdutoPedido) {
+      setProdutoNomeEncontrado(nomeProdutoPedido);
+    } else if (produto) {
+      setProdutoNomeEncontrado(produto.PRODUTO ?? '');
+    } else {
+      setProdutoNomeEncontrado('Produto não encontrado');
+    }
+  };
+
+  const buscarProdutosLista = (termo: string) => {
+    if (!termo.trim()) {
+      setProdutosEncontrados([]);
+      return;
+    }
+    setBuscandoProdutos(true);
+    const resultados = buscarProdutos(termo, 50);
+    setProdutosEncontrados(
+      resultados.map((p) => ({ CODIGO: p.CODIGO, PRODUTO: p.PRODUTO ?? '' })),
+    );
+    setBuscandoProdutos(false);
+  };
+
+  const selecionarProduto = (produto: { CODIGO: string; PRODUTO: string }) => {
+    setCodigoProdutoDigitado(produto.CODIGO);
+    setProdutoNomeEncontrado(produto.PRODUTO);
+    setMostrarBuscaProdutos(false);
+    setTermoBuscaProduto('');
+    setProdutosEncontrados([]);
+  };
+
+  // --- Scanner GTIN-13 ---
+
+  const receberCodigoScanner = (codigoBruto: string) => {
+    const codigoNormalizado = codigoBruto.trim();
+    if (!scannerAtivoRef.current || !codigoNormalizado || processandoScannerRef.current) return;
+
+    const timerAnterior = codigosVisiveisRef.current.get(codigoNormalizado);
+    if (timerAnterior) {
+      clearTimeout(timerAnterior);
+    } else {
+      processandoScannerRef.current = true;
+      try {
+        playerBeep.seekTo(0);
+        playerBeep.play();
+        processarCodigoGtin(codigoNormalizado);
+      } catch (erro: unknown) {
+        const mensagem = erro instanceof Error ? erro.message : 'Erro inesperado ao processar a leitura';
+        setErroLancamento({ mensagem });
+        setStatusLeitura('invalido');
+      } finally {
+        processandoScannerRef.current = false;
+      }
+    }
+
+    const timerSaida = setTimeout(() => {
+      codigosVisiveisRef.current.delete(codigoNormalizado);
+    }, 1000);
+    codigosVisiveisRef.current.set(codigoNormalizado, timerSaida);
+  };
+
+  /**
+   * Processa um GTIN-13 lido pelo scanner: procura o produto por CODBARRA
+   * e o deixa pronto para lançamento (usuário digita peso e quantidade).
+   */
+  const processarCodigoGtin = (gtin: string) => {
+    if (!codigoFiltro?.trim() || !codClienteFiltro?.trim() || !dataFiltro?.trim()) {
+      setErroLancamento({ mensagem: 'Selecione um pedido completo antes de lançar' });
+      setStatusLeitura('invalido');
+      return;
+    }
+
+    const produto = buscarProdutoPorCodigoBarra(gtin);
+    if (!produto) {
+      setErroLancamento({ mensagem: `Produto não encontrado para o GTIN ${gtin}` });
+      setStatusLeitura('invalido');
+      return;
+    }
+
+    setErroLancamento(null);
+    setStatusLeitura('lido');
+    setCodigoLido(gtin);
+    setProdutoGtin({
+      CODIGO: produto.CODIGO,
+      PRODUTO: produto.PRODUTO ?? null,
+      CODBARRA: produto.CODBARRA ?? null,
+    });
+    setProdutoNomeEncontrado(produto.PRODUTO ?? produto.CODIGO);
+    setCodigoProdutoDigitado(produto.CODIGO);
+    setModoEntrada('manual'); // depois de localizar o produto, entra no modo manual de peso/qtde
+    pararScanner();
+
+    const agora = new Date();
+    const dataHora = `${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')}`;
+    // Não adiciona à lista ainda — só localiza o produto. O usuário preenche peso/qtde e salva.
+  };
+
+  const submeterCodigoDigitado = () => {
+    if (!codigoDigitado) return;
+    setErroLancamento(null);
+    processarCodigoGtin(codigoDigitado);
+    setCodigoDigitado('');
+  };
+
+  const digitarCodigo = (valor: string) => {
+    setCodigoDigitado(valor.replace(/\D/g, ''));
+    if (statusLeitura === 'invalido') {
+      setStatusLeitura('aguardando');
+      setErroLancamento(null);
+    }
+  };
+
+  const iniciarScanner = () => {
+    if (modoScanner !== 'ler') return;
+    limparCodigosVisiveis();
+    scannerAtivoRef.current = true;
+    setScannerAtivo(true);
+    setErroLancamento(null);
+    setStatusLeitura('lendo');
+  };
+
+  const ativarDigitacao = () => {
+    pararScanner();
+    setModoScanner('digitar');
+  };
+
+  const tratarErroScanner = (mensagem: string) => {
+    setErroLancamento({ mensagem });
+    setStatusLeitura('invalido');
+  };
+
+  // --- Salvamento ---
+
+  const processarLancamento = () => {
+    if (!codigoProdutoDigitado) {
+      setErroLancamento({ mensagem: 'Informe o código do produto' });
+      return;
+    }
+    if (quantidade <= 0) {
+      setErroLancamento({ mensagem: 'Quantidade deve ser maior que zero' });
+      return;
+    }
+    if (peso <= 0) {
+      setErroLancamento({ mensagem: 'Peso deve ser maior que zero' });
+      return;
+    }
+    if (!codigoFiltro || !dataFiltro || !codClienteFiltro) {
+      setErroLancamento({ mensagem: 'Nenhum pedido selecionado' });
+      return;
+    }
+
+    setSalvando(true);
+    setErroLancamento(null);
+
+    const codProdutoInt = parseInt(codigoProdutoDigitado, 10) || 0;
+    const gtinFrigo = gerarGtinFrigoUnico(
+      codigoProdutoDigitado,
+      quantidade,
+      peso,
+      dataProducaoISO,
+    );
+
+    try {
+      const dados = {
+        codigoProduto: codigoProdutoDigitado,
+        dataEmissao: dataFiltro,
+        qtde: quantidade,
+        pesoKg: peso,
+        gtinFrigo,
+        codProdutoInt,
+      };
+
+      let codigoGerado: number;
+      if (modoTabela === 'desossa') {
+        codigoGerado = salvarLancamentoDesossa(dados);
+      } else {
+        codigoGerado = salvarLancamentoMiudos(dados);
+      }
+
+      const agora = new Date();
+      const dataHora = `${agora.toLocaleDateString('pt-BR')} ${agora.toLocaleTimeString('pt-BR')}`;
+      setDataProducaoISO(dataProducaoISO);
+
+      const novoRegistro: RegistroLancamento = {
+        codigo: gtinFrigo,
+        etiqueta: {
+          CODPRODUTO: codigoProdutoDigitado,
+          QTDE: quantidade,
+          PESOKG: peso,
+          DATAPRODUCAO: dataProducaoISO,
+        },
+        produtoNome: produtoNomeEncontrado || codigoProdutoDigitado,
+        codigoProduto: codigoProdutoDigitado,
+        dataHora,
+        codigoLancamento: codigoGerado,
+      };
+
+      setRegistros((prev) => [novoRegistro, ...prev]);
+
+      // Envia para a API também (offline-first: local já salvo, API em segundo plano)
+      const dataAtual = agora.toISOString().split('T')[0]; // YYYY-MM-DD
+      const apiData = {
+        dataEmissao: dataFiltro,
+        dataAtual,
+        codigoProduto: codigoProdutoDigitado,
+        qtdePc: quantidade,
+        qtdeKg: peso,
+        qtdeCx: 1,
+        gtinFrigo,
+        codProduto: codProdutoInt,
+        status: 'N',
+        tipo: 1,
+        marca: '1',
+        lote: '0',
+        estoque: 0,
+        conciliado: 0,
+        unidNeg: '000001',
+        usuario: null,
+        turno: 1,
+        lancamento: 'M',
+        hora: agora.toLocaleTimeString('pt-BR'),
+        dataAlterou: null,
+        horaAlterou: null,
+        qtdeKgAnt: null,
+        codContrato: null,
+        unitario: null,
+        valor: null,
+      };
+
+      if (modoTabela === 'desossa') {
+        createDesossa(apiData).catch(() => { /* offline, outbox vai sincronizar */ });
+      } else {
+        createMiudos(apiData).catch(() => { /* offline, outbox vai sincronizar */ });
+      }
+
+      // Limpa campos do formulário
+      setCodigoProdutoDigitado('');
+      setProdutoNomeEncontrado('');
+      setProdutoGtin(null);
+      setQuantidade(0);
+      setPesoTexto('');
+      setCodigoDigitado('');
+      setStatusLeitura('aguardando');
+      setCodigoLido('');
+
+      const t = setTimeout(() => setSalvando(false), 1500);
+      timers.current.push(t);
+    } catch (e) {
+      setSalvando(false);
+      setErroLancamento({
+        mensagem: e instanceof Error ? e.message : 'Erro ao salvar lançamento',
+      });
+    }
+  };
+
+  const removerRegistro = (registro: RegistroLancamento) => {
+    if (modoTabela === 'desossa') {
+      excluirDesossaPorGtin(registro.codigo);
+    } else {
+      excluirMiudosPorGtin(registro.codigo);
+    }
+    setRegistros((prev) => prev.filter((r) => r.codigo !== registro.codigo));
+  };
+
+  const confirmarRemoverRegistro = (registro: RegistroLancamento) => {
+    Alert.alert(
+      'Excluir lançamento',
+      `Excluir o lançamento de ${formatarPeso(registro.etiqueta.PESOKG)} (${registro.produtoNome})?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Excluir', style: 'destructive', onPress: () => removerRegistro(registro) },
+      ],
+      { cancelable: true },
+    );
+  };
+
+  // --- Computados ---
+
+  const ultimaLeitura = registros.length > 0 ? registros[0] : null;
+  const qtdePecas = registros.reduce((soma, r) => soma + r.etiqueta.QTDE, 0);
+  const total = registros.reduce((soma, r) => soma + r.etiqueta.PESOKG, 0);
+
+  const tabelaLabel = modoTabela === 'desossa' ? 'DESOSSA' : 'MIÚDOS';
+  const tabelaAtiva = modoTabela === 'desossa' ? 'DESOSSA' : 'MIUDOS';
+
+  return (
+    <View className="flex-1 px-4 flex flex-col relative">
+      <View className="flex flex-row items-center justify-between mb-4 shrink-0">
+        <View className="flex flex-row items-center">
+          <Pressable onPress={() => mudarTela('home')} className="mr-3 p-1" hitSlop={8}>
+            <Icone nome="arrow-left" tamanho={18} cor="#4b5563" />
+          </Pressable>
+          <Text className="text-sm font-bold text-gray-800">LANÇAMENTO</Text>
+        </View>
+        <Text className="text-xs text-gray-500">
+          <Icone nome="battery-full" tamanho={12} cor="#6b7280" /> {rotuloBateria}
+        </Text>
+      </View>
+
+      <View className="mb-4 border-b border-gray-300 pb-2 shrink-0">
+        <Text className="text-gray-800 font-bold text-xs">📅 Início lançamento - {inicioLancamento}</Text>
+        <Text className="text-[10px] text-gray-500 mt-1">
+          Código: <Text className="font-bold text-gray-700">{codigo || '—'}</Text> · CodCliente:{' '}
+          <Text className="font-bold text-gray-700">{codCliente || '—'}</Text> · Data:{' '}
+          <Text className="font-bold text-gray-700">{data || '—'}</Text>
+        </Text>
+      </View>
+
+      {/* Modo de entrada: Manual / Scanner — permanece na tela */}
+      <View className="bg-white border border-gray-300 rounded-md p-2 mb-4 shrink-0">
+        <Text className="text-gray-800 font-bold text-xs mb-2">Entrada</Text>
+        <View className="flex-row bg-gray-200 rounded-md p-1">
+          <Pressable
+            onPress={() => {
+              pararScanner();
+              setModoEntrada('manual');
+            }}
+            disabled={modoEntrada === 'manual'}
+            className={`flex-1 py-2 rounded-md items-center justify-center ${
+              modoEntrada === 'manual'
+                ? 'bg-blue-500 shadow-sm'
+                : 'bg-transparent'
+            }`}
+          >
+            <Text className={`text-xs font-bold uppercase ${
+              modoEntrada === 'manual' ? 'text-white' : 'text-gray-600'
+            }`}>
+              Manual
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              pararScanner();
+              setModoEntrada('scanner');
+              setModoScanner('ler');
+            }}
+            disabled={modoEntrada === 'scanner'}
+            className={`flex-1 py-2 rounded-md items-center justify-center ${
+              modoEntrada === 'scanner'
+                ? 'bg-blue-500 shadow-sm'
+                : 'bg-transparent'
+            }`}
+          >
+            <Text className={`text-xs font-bold uppercase ${
+              modoEntrada === 'scanner' ? 'text-white' : 'text-gray-600'
+            }`}>
+              Scanner GTIN-13
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Formulário de lançamento */}
+      <View className="bg-white border border-gray-300 p-4 rounded-md mb-4 shrink-0">
+
+        {/* Código do produto */}
+        <View className="mb-3 relative z-10">
+          <Text className="text-xs font-bold text-gray-700 mb-1">Código do Produto</Text>
+          <View className="relative">
+            <View className="absolute left-3 top-3">
+              <Icone nome="search" tamanho={14} cor="#9ca3af" />
+            </View>
+            <TextInput
+              value={codigoProdutoDigitado}
+              onChangeText={(val) => {
+                setCodigoProdutoDigitado(val);
+                if (val.length >= 3) buscarProduto(val);
+              }}
+              onFocus={() => {
+                if (!codigoProdutoDigitado) {
+                  setTermoBuscaProduto('');
+                  setProdutosEncontrados([]);
+                  setMostrarBuscaProdutos(true);
+                }
+              }}
+              placeholder="Digite o código do produto ou toque para buscar..."
+              placeholderTextColor="#9ca3af"
+              className="w-full border border-gray-300 rounded p-2 pl-8 pr-8 text-sm bg-white text-gray-900"
+            />
+            {codigoProdutoDigitado !== '' && (
+              <Pressable
+                onPress={() => {
+                  setCodigoProdutoDigitado('');
+                  setProdutoNomeEncontrado('');
+                  setMostrarBuscaProdutos(false);
+                }}
+                className="absolute right-3 top-3"
+                hitSlop={8}
+              >
+                <Icone nome="times" tamanho={14} cor="#9ca3af" />
+              </Pressable>
+            )}
+          </View>
+
+          {mostrarBuscaProdutos && (
+            <View className="absolute left-0 right-0 top-full z-10 mt-1 bg-white border border-gray-300 rounded-md">
+              <View className="p-2 border-b border-gray-200">
+                <TextInput
+                  value={termoBuscaProduto}
+                  onChangeText={(val) => {
+                    setTermoBuscaProduto(val);
+                    buscarProdutosLista(val);
+                  }}
+                  placeholder="Buscar por nome ou código..."
+                  placeholderTextColor="#9ca3af"
+                  autoFocus
+                  className="w-full border border-gray-300 rounded p-2 text-xs bg-white text-gray-900"
+                />
+              </View>
+              <ScrollView className="max-h-48" keyboardShouldPersistTaps="handled">
+                {buscandoProdutos ? (
+                  <View className="p-3 flex-row items-center justify-center gap-2">
+                    <ActivityIndicator size="small" color="#6A8296" />
+                    <Text className="text-gray-500 text-xs">Buscando...</Text>
+                  </View>
+                ) : termoBuscaProduto !== '' && produtosEncontrados.length === 0 ? (
+                  <Text className="p-3 text-center text-gray-500 text-xs">
+                    Nenhum produto encontrado
+                  </Text>
+                ) : (
+                  produtosEncontrados.map((produto, indice) => (
+                    <Pressable
+                      key={produto.CODIGO}
+                      onPress={() => selecionarProduto(produto)}
+                      className={`w-full p-2 active:bg-gray-50 ${indice > 0 ? 'border-t border-gray-100' : ''}`}
+                    >
+                      <Text className="font-medium text-gray-900 text-sm" numberOfLines={1}>
+                        {produto.CODIGO} - {produto.PRODUTO}
+                      </Text>
+                    </Pressable>
+                  ))
+                )}
+              </ScrollView>
+            </View>
+          )}
+
+          {produtoNomeEncontrado !== '' && (
+            <Text className="text-xs mt-1 text-gray-600">{produtoNomeEncontrado}</Text>
+          )}
+        </View>
+
+        {/* Scanner GTIN-13 (apenas no modo scanner) */}
+        {modoEntrada === 'scanner' && (
+          <View className="mb-4 bg-[#6A8296] rounded-md p-3 flex flex-col gap-2">
+            <Text className="text-white font-medium text-xs">
+              Entrada por GTIN-13 (código de barras) — {modoScanner === 'ler'
+                ? 'leitura pelo scanner'
+                : 'lançamento por código digitado (botão Localizar)'}
+            </Text>
+            <View className="flex flex-row items-center justify-between bg-white rounded p-2 border border-gray-300 gap-2">
+              {statusLeitura === 'aguardando' && (
+                <Text className="text-gray-500 text-xs mr-2 flex-1" numberOfLines={1} style={{ fontFamily: 'monospace' }}>
+                  Aguardando leitura GTIN-13...
+                </Text>
+              )}
+              {statusLeitura === 'lendo' && (
+                <Text className="text-yellow-600 text-xs mr-2" style={{ fontFamily: 'monospace' }}>
+                  Lendo código de barras...
+                </Text>
+              )}
+              {statusLeitura === 'invalido' && (
+                <Text className="text-red-600 text-xs mr-2 flex-1" numberOfLines={1} style={{ fontFamily: 'monospace' }}>
+                  {erroLancamento?.mensagem ?? 'GTIN-13 inválido'}
+                </Text>
+              )}
+              {statusLeitura === 'lido' && (
+                <Text className="text-green-600 text-xs mr-2 flex-1" numberOfLines={1} style={{ fontFamily: 'monospace' }}>
+                  <Text className="font-bold">{codigoLido}</Text>
+                </Text>
+              )}
+              {modoScanner === 'ler' && (
+                <Pressable
+                  onPress={scannerAtivo ? pararScanner : iniciarScanner}
+                  className="bg-[#1F3B56] active:bg-gray-800 px-3 py-1.5 rounded"
+                >
+                  <Text className="text-white text-[10px] font-bold">
+                    <Icone nome={scannerAtivo ? 'stop' : 'camera'} tamanho={10} cor="#FFFFFF" />{' '}
+                    {scannerAtivo ? 'PARAR' : 'SCANEAR'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+            {modoScanner === 'ler' && scannerAtivo && (
+              <PesagemCameraScanner
+                ativo={scannerAtivo}
+                onCodigoLido={receberCodigoScanner}
+                onErro={tratarErroScanner}
+                onFallbackManual={ativarDigitacao}
+              />
+            )}
+            {modoScanner === 'digitar' && (
+              <TextInput
+                keyboardType="number-pad"
+                returnKeyType="go"
+                blurOnSubmit={false}
+                autoFocus
+                value={codigoDigitado}
+                onChangeText={digitarCodigo}
+                onSubmitEditing={submeterCodigoDigitado}
+                placeholder="Digite o GTIN-13 e pressione Localizar"
+                placeholderTextColor="#9ca3af"
+                className="w-full border border-gray-300 rounded px-2 py-1.5 text-xs bg-white text-gray-900"
+                style={{ fontFamily: 'monospace' }}
+              />
+            )}
+            {modoScanner === 'digitar' && (
+              <Pressable
+                onPress={submeterCodigoDigitado}
+                disabled={!codigoDigitado}
+                className="bg-[#1F3B56] active:bg-gray-800 py-1.5 rounded-md text-xs"
+              >
+                <Text className="text-white font-bold uppercase text-center text-[10px]">
+                  Localizar
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
+        {produtoGtin && (
+          <View className="bg-green-50 border border-green-200 rounded p-2 mb-3">
+            <Text className="text-xs font-bold text-green-800 mb-1">
+              <Icone nome="info-circle" tamanho={12} cor="#16a34a" />{' '}
+              Produto localizado: {produtoGtin.CODIGO} - {produtoGtin.PRODUTO ?? produtoGtin.CODIGO}
+            </Text>
+          </View>
+        )}
+
+        {/* Lançamento Quantidade e Peso */}
+        <View className="flex-row flex-wrap gap-3 mb-4">
+          <View className="w-[34%]">
+            <Text className="text-xs font-bold text-gray-700 mb-1">Quantidade</Text>
+            <TextInput
+              keyboardType="number-pad"
+              value={quantidade ? String(quantidade) : ''}
+              onChangeText={(v) => setQuantidade(parseInt(v.replace(/\D/g, ''), 10) || 0)}
+              className="w-full border border-gray-300 rounded p-2 text-lg text-center font-bold text-gray-800 bg-white"
+            />
+          </View>
+          <View className="w-[34%]">
+            <Text className="text-xs font-bold text-gray-700 mb-1">Peso (kg)</Text>
+            <TextInput
+              keyboardType="decimal-pad"
+              value={pesoTexto}
+              onChangeText={(v) => setPesoTexto(v.replace(/[^0-9,.]/g, '').replace('.', ','))}
+              className="w-full border border-gray-300 rounded p-2 text-lg text-center font-bold text-gray-800 bg-white"
+            />
+          </View>
+        </View>
+
+        {erroLancamento && (
+          <View className="bg-red-50 border border-red-200 rounded p-2 mb-3">
+            <Text className="text-red-700 text-xs">{erroLancamento.mensagem}</Text>
+          </View>
+        )}
+
+        {/* Botão Adicionar */}
+        <Pressable
+          onPress={processarLancamento}
+          disabled={salvando}
+          className={`w-full py-3 rounded-md mb-3 ${salvando ? 'bg-green-600' : 'bg-[#1F3B56] active:bg-gray-800'}`}
+        >
+          <Text className="text-white font-bold uppercase text-sm text-center">
+            {salvando ? '✓ Salvo com Sucesso' : '+ Adicionar Registro'}
+          </Text>
+        </Pressable>
+      </View>
+
+      /* Computação dos lançamentos: Produto / QTDE / KG */
+      <View className="bg-white border border-gray-300 rounded-md p-3 mb-4 shrink-0">
+        <Text className="text-[10px] text-gray-600 font-bold mb-2">Resumo dos lançamentos</Text>
+        <View className="flex-row gap-4 justify-between items-center">
+          <View className="items-center">
+            <Text className="text-xs font-bold text-gray-800" numberOfLines={1}>
+              {ultimaLeitura ? `${ultimaLeitura.produtoNome}` : '—'}
+            </Text>
+            <Text className="text-[10px] text-gray-500">Produto</Text>
+          </View>
+          <View className="items-center">
+            <Text className="text-xs font-bold text-gray-800">{qtdePecas}</Text>
+            <Text className="text-[10px] text-gray-500">QTDE</Text>
+          </View>
+          <View className="items-center">
+            <Text className="text-xs font-bold text-gray-800">{formatarPeso(total)}</Text>
+            <Text className="text-[10px] text-gray-500">KG</Text>
+          </View>
+        </View>
+        <View className="border-t border-gray-200 pt-2 mt-2">
+          <Text className="text-[10px] text-gray-600 font-bold">Pedido: <Text className="text-gray-800">{codigo || '—'}</Text></Text>
+        </View>
+      </View>
+
+      {/* Lista de lançamentos — área rolável da tela */}
+      <ScrollView
+        className="flex-1 min-h-0 mb-4 pb-20"
+        contentContainerClassName="gap-2"
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {registros.length === 0 ? (
+          <Text className="text-gray-400 text-sm text-center py-8">Nenhum lançamento</Text>
+        ) : (
+          registros.map((registro, index) => (
+            <View
+              key={`${registro.codigo}-${index}`}
+              className="bg-white border border-blue-200 rounded-md p-3 flex flex-row justify-between items-center"
+            >
+              <View className="flex-1 flex-row items-center gap-4">
+                <View className="items-center min-w-[80px]">
+                  <Text className="text-xs font-bold text-gray-800 text-center" numberOfLines={1} style={{ fontFamily: 'monospace' }}>
+                    {registro.codigo}
+                  </Text>
+                  <Text className="text-[10px] text-gray-500">Código</Text>
+                </View>
+                <View className="items-center min-w-[80px] flex-1">
+                  <Text className="text-xs font-bold text-gray-900 text-center" numberOfLines={1}>
+                    {registro.produtoNome}
+                  </Text>
+                  <Text className="text-[10px] text-gray-500">Produto</Text>
+                </View>
+                <View className="items-center">
+                  <Text className="text-xs font-bold text-gray-800">{registro.etiqueta.QTDE}</Text>
+                  <Text className="text-[10px] text-gray-500">QTDE</Text>
+                </View>
+                <View className="items-center">
+                  <Text className="text-xs font-bold text-gray-800">{formatarPeso(registro.etiqueta.PESOKG)}</Text>
+                  <Text className="text-[10px] text-gray-500">KG</Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => confirmarRemoverRegistro(registro)}
+                className="p-2 active:bg-red-50 rounded"
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={`Excluir lançamento de ${formatarPeso(registro.etiqueta.PESOKG)} de ${registro.produtoNome}`}
+                accessibilityHint="Remove o lançamento da lista e cancela o envio ao servidor"
+              >
+                <Icone nome="trash-alt" tamanho={16} cor="#dc2626" />
+              </Pressable>
+            </View>
+          ))
+        )}
+      </ScrollView>
+
+      {/* Botão Finalizar Lançamento — fixo no rodapé acima do menu do Android */}
+      <Pressable
+        onPress={() => {
+          pararScanner();
+          mudarTela('home');
+        }}
+        className="absolute bottom-4 left-4 right-4 bg-[#1F3B56] active:bg-gray-800 py-3 rounded-md shrink-0 z-10"
+      >
+        <Text className="text-white font-bold uppercase text-sm text-center">
+          Finalizar Lançamento
+        </Text>
+      </Pressable>
+    </View>
+  );
+};
+
+export default LancamentoDesossaMiudosScreen;

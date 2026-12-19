@@ -1,0 +1,26 @@
+{
+  // Type-check dos scripts de validação de runtime (scripts/validar-*.mts) —
+  // ferramentas Node que importam o app real. O tsconfig.json (o do app,
+  // usado pelo Metro/IDE) exclui scripts/; este aqui o inclui de novo, com o
+  // que só existe no ambiente Node:
+  // - types ["node"]: módulos node:sqlite, node:fs, node:assert...
+  // - allowImportingTsExtensions: o import('../App.tsx') com extensão (o Node
+  //   exige a extensão explícita; o Metro não se importa).
+  // O d.ts local declara react-test-renderer, que não empacota tipos próprios.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": [
+    "scripts/validar-db-runtime.mts",
+    "scripts/validar-gate-runtime.mts",
+    "scripts/validar-scanner-runtime.mts",
+    "scripts/validar-sync-runtime.mts",
+    "scripts/validar-desossa-miudos-runtime.mts",
+    "scripts/validar-desossa-miudos-tela-runtime.mts",
+    "scripts/tipos-validacao.d.ts",
+    "declarations.d.ts",
+    "nativewind-env.d.ts"
+  ]
+}

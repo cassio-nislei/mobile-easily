@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>App Easily Pesagem</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .toggle-checkbox:checked { right: 0; border-color: #1F3B56; }
+        .toggle-checkbox:checked + .toggle-label { background-color: #1F3B56; }
+    </style>
+</head>
+<body class="bg-gray-200 flex items-center justify-center min-h-screen">
+
+    <!-- Container Simulador Mobile (iPhone-like) -->
+    <div class="relative w-[375px] h-[812px] bg-white rounded-[40px] shadow-2xl overflow-hidden border-[8px] border-gray-800">
+        
+        <!-- Header Barra de Status -->
+        <div class="absolute top-0 w-full h-6 bg-transparent flex justify-between items-center px-6 pt-2 z-50">
+            <span class="text-xs font-bold text-gray-800">10:00</span>
+            <div class="flex space-x-1">
+                <i class="fas fa-signal text-xs text-gray-800"></i>
+                <i class="fas fa-wifi text-xs text-gray-800"></i>
+                <i class="fas fa-battery-full text-xs text-gray-800"></i>
+            </div>
+        </div>
+
+        <!-- CONTEÚDO SCROLLÁVEL -->
+        <div class="w-full h-full overflow-y-auto no-scrollbar pt-10 pb-8 bg-[#F0F2F5] relative" id="app-container">
+
+            <!-- ============================================== -->
+            <!-- 1. TELA HOME -->
+            <!-- ============================================== -->
+            <div id="tela-home" class="block px-4">
+                <div class="mb-4">
+                    <p class="text-gray-500 text-sm">Dispositivo conectado à balança</p>
+                    <p class="text-gray-800 font-bold text-sm">App Easily Pesagem</p>
+                    <p class="text-gray-500 text-xs mt-1"><i class="fas fa-battery-full"></i> 100%</p>
+                </div>
+
+                <input type="text" placeholder="🔍 Buscar pedido para pesagem..." class="w-full text-xs p-3 rounded-md border border-gray-300 shadow-sm mb-4 focus:outline-none focus:border-[#1F3B56]">
+
+                <div class="bg-[#6A8296] rounded-md p-4 mb-4 shadow-sm">
+                    <p class="text-white font-medium">Balança pronta para uso</p>
+                </div>
+
+                <p class="text-gray-800 font-bold text-sm mb-1">Display balança</p>
+                <div class="bg-white border border-gray-300 rounded-md py-8 flex justify-center items-center mb-4 shadow-sm">
+                    <span class="text-5xl font-bold text-gray-900 tracking-tighter">0,0 kg</span>
+                </div>
+
+                <div class="flex flex-col gap-2 mt-4 pb-4">
+                    <button class="bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm">Automático/Manual</button>
+                    <button onclick="verificarModoPesagem()" class="bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm">Iniciar Pesagem</button>
+                    <button onclick="mudarTela('tela-sincronizacao')" class="bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm">Sincronizar</button>
+                    <button onclick="mudarTela('tela-relatorios')" class="bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm">Relatórios</button>
+                    
+                    <button onclick="mudarTela('tela-configuracao')" class="bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm">Config. Geral</button>
+                    <button onclick="mudarTela('tela-config-balanca')" class="bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm">Config. Balança</button>
+                    <button onclick="mudarTela('tela-config-servidor')" class="bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm">Config. Servidor</button>
+                </div>
+            </div>
+
+            <!-- ============================================== -->
+            <!-- 2. TELA DE CONFIGURAÇÃO GERAL -->
+            <!-- ============================================== -->
+            <div id="tela-configuracao" class="hidden px-4">
+                <div class="flex items-center mb-4">
+                    <button onclick="mudarTela('tela-home')" class="text-gray-600 mr-4 text-xl"><i class="fas fa-arrow-left"></i></button>
+                    <h2 class="text-lg font-bold text-gray-800">CONFIG. GERAIS</h2>
+                </div>
+                <div class="bg-white p-4 rounded-md border border-gray-300 shadow-sm mb-4">
+                    <h3 class="font-bold text-sm text-gray-700 mb-3 border-b pb-2">Modo de Operação</h3>
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-sm text-gray-700">Automático para Balança</span>
+                        <div class="relative inline-block w-12 mr-2 align-middle select-none transition duration-200 ease-in">
+                            <input type="checkbox" name="toggle" id="toggle-balanca" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" checked/>
+                            <label for="toggle-balanca" class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"></label>
+                        </div>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm text-gray-700">Automático para Scanner</span>
+                        <div class="relative inline-block w-12 mr-2 align-middle select-none transition duration-200 ease-in">
+                            <input type="checkbox" name="toggle" id="toggle-scanner" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" checked/>
+                            <label for="toggle-scanner" class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"></label>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-md border border-gray-300 shadow-sm mb-4">
+                    <h3 class="font-bold text-sm text-gray-700 mb-2 border-b pb-2">Parâmetros do Código de Barras</h3>
+                    <div class="grid grid-cols-2 gap-3 mt-2">
+                        <div class="col-span-2">
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Tamanho total do código</label>
+                            <input type="number" value="13" class="w-full border border-gray-300 rounded p-2 text-sm focus:outline-none focus:border-[#1F3B56]">
+                        </div>
+                        <div><label class="block text-xs font-bold text-gray-700 mb-1">Posição Produto</label><input type="text" placeholder="Ex: 1-6" class="w-full border border-gray-300 rounded p-2 text-sm"></div>
+                        <div><label class="block text-xs font-bold text-gray-700 mb-1">Posição Qtde.</label><input type="text" placeholder="Ex: 7-9" class="w-full border border-gray-300 rounded p-2 text-sm"></div>
+                    </div>
+                </div>
+                <button onclick="mudarTela('tela-home')" class="w-full bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm mt-2">Salvar</button>
+            </div>
+
+            <!-- ============================================== -->
+            <!-- 3. TELA DE CONFIGURAÇÃO DA BALANÇA -->
+            <!-- ============================================== -->
+            <div id="tela-config-balanca" class="hidden px-4 pb-6">
+                <div class="flex items-center mb-4">
+                    <button onclick="mudarTela('tela-home')" class="text-gray-600 mr-4 text-xl"><i class="fas fa-arrow-left"></i></button>
+                    <h2 class="text-lg font-bold text-gray-800 uppercase">Configuração Balança</h2>
+                </div>
+
+                <!-- Comunicação Bluetooth (C06) -->
+                <div class="bg-white p-4 rounded-md border border-gray-300 shadow-sm mb-4">
+                    <h3 class="font-bold text-sm text-gray-800 mb-3 border-b pb-2"><i class="fab fa-bluetooth text-blue-600 mr-2"></i>Comunicação Bluetooth</h3>
+                    
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-sm text-gray-700">App MGR Mobile</span>
+                        <div class="relative inline-block w-10 align-middle select-none transition duration-200 ease-in">
+                            <input type="checkbox" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer" checked/>
+                            <label class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="text-sm text-gray-700">Leitor de Brinco 1 (Ltr1)</span>
+                            <div class="relative inline-block w-10 align-middle select-none transition duration-200 ease-in">
+                                <input type="checkbox" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer" checked/>
+                                <label class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                            </div>
+                        </div>
+                        <select class="w-full border border-gray-300 rounded p-2 text-xs bg-gray-50 focus:outline-none">
+                            <option>Prot 1 - AllFlex RS420</option>
+                            <option>Prot 2 - AllFlex RS340</option>
+                            <option>Prot 3 - Tru-Test XRS2</option>
+                            <option>Prot 5 - Gallagher</option>
+                        </select>
+                    </div>
+
+                    <div class="mt-3 pt-3 border-t border-gray-100">
+                        <p class="text-[10px] text-gray-500 uppercase tracking-wider">Endereço MAC da Balança</p>
+                        <p class="text-xs font-mono font-bold text-gray-800">00:1A:7D:DA:71:13</p>
+                    </div>
+                </div>
+
+                <!-- Comunicação Wi-Fi / Rede (Estudo Frontend) -->
+                <div class="bg-white p-4 rounded-md border border-gray-300 shadow-sm mb-4">
+                    <h3 class="font-bold text-sm text-gray-800 mb-3 border-b pb-2"><i class="fas fa-wifi text-green-600 mr-2"></i>Comunicação Wi-Fi</h3>
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-sm text-gray-700">Módulo Wi-Fi</span>
+                        <div class="relative inline-block w-10 align-middle select-none transition duration-200 ease-in">
+                            <input type="checkbox" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer"/>
+                            <label class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 gap-2">
+                        <input type="text" placeholder="SSID da Rede" class="w-full border border-gray-300 rounded p-2 text-xs focus:outline-none focus:border-[#1F3B56]">
+                        <input type="password" placeholder="Senha" class="w-full border border-gray-300 rounded p-2 text-xs focus:outline-none focus:border-[#1F3B56]">
+                    </div>
+                </div>
+
+                <!-- Parâmetros de Pesagem (C01, C02, C80) -->
+                <div class="bg-white p-4 rounded-md border border-gray-300 shadow-sm mb-4">
+                    <h3 class="font-bold text-sm text-gray-800 mb-3 border-b pb-2"><i class="fas fa-weight text-gray-600 mr-2"></i>Parâmetros de Pesagem</h3>
+                    
+                    <div class="mb-3">
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Divisão / Casas Decimais</label>
+                        <select class="w-full border border-gray-300 rounded p-2 text-xs bg-white focus:outline-none">
+                            <option>0,1 kg (0 a 500kg)</option>
+                            <option selected>0,5 kg (0 a 499,5kg)</option>
+                            <option>1,0 kg (500 a 1999kg)</option>
+                            <option>2,0 kg (2000 a 3000kg)</option>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Filtro Digital (C01)</label>
+                            <select class="w-full border border-gray-300 rounded p-2 text-xs bg-white">
+                                <option>1 (Mínimo)</option><option>3</option><option selected>6 (Máximo)</option><option>A1</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Filtro Estatístico (C02)</label>
+                            <select class="w-full border border-gray-300 rounded p-2 text-xs bg-white">
+                                <option>Desligado</option><option>10 Amostras</option><option selected>20 Amostras</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3 pt-2 border-t border-gray-100">
+                        <div class="flex justify-between items-center mb-2">
+                            <span class="text-sm font-bold text-gray-700">Pesagem Automática (C80)</span>
+                            <div class="relative inline-block w-10 align-middle select-none transition duration-200 ease-in">
+                                <input type="checkbox" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer" checked/>
+                                <label class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <div class="flex-1">
+                                <label class="block text-[10px] text-gray-500 mb-1">Peso Mín. (C80B)</label>
+                                <input type="number" value="60" class="w-full border border-gray-300 rounded p-2 text-xs">
+                            </div>
+                            <div class="flex-1">
+                                <label class="block text-[10px] text-gray-500 mb-1">Tempo de Avaliação</label>
+                                <input type="text" value="100 ms" class="w-full border border-gray-300 rounded p-2 text-xs">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Display e Sistema (C08, C09, C10) -->
+                <div class="bg-white p-4 rounded-md border border-gray-300 shadow-sm mb-4">
+                    <h3 class="font-bold text-sm text-gray-800 mb-3 border-b pb-2"><i class="fas fa-desktop text-gray-600 mr-2"></i>Sistema e Display</h3>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Tempo Congela (C09)</label>
+                            <select class="w-full border border-gray-300 rounded p-2 text-xs bg-white">
+                                <option>Desligado</option><option>3 Segundos</option><option>5 Segundos</option><option selected>60 Segundos</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Auto Desliga (C08)</label>
+                            <select class="w-full border border-gray-300 rounded p-2 text-xs bg-white">
+                                <option>Desativado</option><option selected>5 Minutos</option><option>15 Minutos</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <button onclick="mudarTela('tela-home')" class="w-full bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm mt-2 shadow-md">Salvar Parâmetros Balança</button>
+            </div>
+
+            <!-- ============================================== -->
+            <!-- 4. TELA DE CONFIGURAÇÃO DO SERVIDOR -->
+            <!-- ============================================== -->
+            <div id="tela-config-servidor" class="hidden px-4 pb-6">
+                <div class="flex items-center mb-4">
+                    <button onclick="mudarTela('tela-home')" class="text-gray-600 mr-4 text-xl"><i class="fas fa-arrow-left"></i></button>
+                    <h2 class="text-lg font-bold text-gray-800 uppercase">Config. Servidor</h2>
+                </div>
+
+                <div class="bg-white p-4 rounded-md border border-gray-300 shadow-sm mb-4">
+                    <h3 class="font-bold text-sm text-gray-800 mb-3 border-b pb-2"><i class="fas fa-cloud text-blue-500 mr-2"></i>Credenciais da API</h3>
+                    <div class="mb-3">
+                        <label class="block text-xs font-bold text-gray-700 mb-1">URL Base (Endereço do Servidor)</label>
+                        <input type="text" placeholder="https://api.meusistema.com.br" value="https://api.fazenda.com.br/v1" class="w-full border border-gray-300 rounded p-2 text-xs focus:outline-none focus:border-[#1F3B56]">
+                    </div>
+                    <div class="mb-3">
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Token de Autenticação</label>
+                        <div class="relative">
+                            <input type="password" value="asdfghjkl123456" placeholder="Insira o Bearer Token" class="w-full border border-gray-300 rounded p-2 pr-8 text-xs focus:outline-none focus:border-[#1F3B56]">
+                            <i class="fas fa-eye absolute right-3 top-2.5 text-gray-400 text-xs cursor-pointer"></i>
+                        </div>
+                    </div>
+                    <button onclick="animarTesteConexao(this)" class="w-full border border-[#1F3B56] text-[#1F3B56] hover:bg-[#F0F2F5] transition font-bold py-2 rounded-md text-xs mt-1">
+                        <i class="fas fa-wifi mr-1"></i> Testar Conexão
+                    </button>
+                </div>
+
+                <div class="bg-white p-4 rounded-md border border-gray-300 shadow-sm mb-4">
+                    <h3 class="font-bold text-sm text-gray-800 mb-3 border-b pb-2"><i class="fas fa-sync-alt text-green-600 mr-2"></i>Sincronismo em Background</h3>
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-sm text-gray-700">Sincronização Automática</span>
+                        <div class="relative inline-block w-10 align-middle select-none transition duration-200 ease-in">
+                            <input type="checkbox" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer" checked/>
+                            <label class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer"></label>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Intervalo de Envio/Recebimento</label>
+                        <select class="w-full border border-gray-300 rounded p-2 text-xs bg-white focus:outline-none">
+                            <option>A cada 5 minutos</option>
+                            <option selected>A cada 15 minutos</option>
+                            <option>A cada 1 hora</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button onclick="mudarTela('tela-home')" class="w-full bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm mt-2 shadow-md">Salvar Parâmetros</button>
+            </div>
+
+            <!-- ============================================== -->
+            <!-- 5. TELA DE PESAGEM AUTOMÁTICA / SCANNER -->
+            <!-- ============================================== -->
+            <div id="tela-pesagem" class="hidden px-4">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="flex items-center">
+                        <button onclick="mudarTela('tela-home')" class="text-gray-600 mr-3 text-lg"><i class="fas fa-arrow-left"></i></button>
+                        <h2 class="text-sm font-bold text-gray-800">PESAGEM</h2>
+                    </div>
+                    <span class="text-xs text-gray-500"><i class="fas fa-battery-full"></i> 100%</span>
+                </div>
+
+                <div class="mb-4 border-b border-gray-300 pb-2">
+                    <p class="text-gray-800 font-bold text-xs">📅 Início pesagem - 26/02/2026 10:31:13</p>
+                </div>
+
+                <!-- Leitura por Código de Barras -->
+                <div class="bg-[#6A8296] rounded-md p-3 mb-4 flex flex-col gap-2 shadow-sm">
+                    <p class="text-white font-medium text-xs">Entrada por Código de Barras (GTIN)</p>
+                    <div class="flex items-center justify-between bg-white rounded p-2 border border-gray-300">
+                        <span id="barcode-result" class="text-gray-500 font-mono text-xs truncate mr-2">Aguardando...</span>
+                        <button onclick="simularLeituraCodigo()" class="bg-[#1F3B56] hover:bg-gray-800 text-white px-3 py-1.5 rounded text-[10px] font-bold">
+                            <i class="fas fa-camera mr-1"></i> SCANEAR
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Display Mini -->
+                <div class="flex justify-between gap-2 mb-4">
+                    <div class="flex-1 bg-white border border-gray-300 rounded-md p-3 flex flex-col justify-center items-center shadow-sm">
+                        <span class="text-xs text-gray-500 font-bold w-full text-left mb-1">Display balança</span>
+                        <span id="display-peso-pesagem" class="text-2xl font-bold text-gray-900 tracking-tighter">0,0 kg</span>
+                    </div>
+                    <div class="flex flex-col gap-2 w-24">
+                        <button class="bg-[#1F3B56] text-white font-bold py-2 rounded-md uppercase text-[10px] flex-1">Pesar</button>
+                        <button class="bg-[#1F3B56] text-white font-bold py-2 rounded-md uppercase text-[10px] flex-1">Zerar</button>
+                    </div>
+                </div>
+
+                <!-- Resumo -->
+                <div class="bg-gray-300 rounded-md p-2 flex justify-between mb-4 shadow-inner">
+                    <div class="text-center">
+                        <p class="text-[10px] text-gray-600">Pesagens:</p>
+                        <p class="text-xs font-bold text-gray-800">3</p>
+                    </div>
+                    <div class="text-center">
+                        <p class="text-[10px] text-gray-600">Peso médio:</p>
+                        <p class="text-xs font-bold text-gray-800">216,7 kg</p>
+                    </div>
+                    <div class="text-center">
+                        <p class="text-[10px] text-gray-600">Peso total:</p>
+                        <p class="text-xs font-bold text-gray-800">650,0 kg</p>
+                    </div>
+                </div>
+
+                <!-- Lista -->
+                <div class="flex flex-col gap-2 mb-4">
+                    <div class="bg-white border border-blue-200 rounded-md p-3 flex justify-between items-center shadow-sm">
+                        <div>
+                            <p class="font-bold text-sm text-gray-900">350,0 kg <span class="font-normal text-gray-500 text-xs">Gordo</span></p>
+                            <p class="text-[10px] text-gray-500">ID: 7654321</p>
+                            <p class="text-[10px] text-gray-500">26/02/2026 10:33:01</p>
+                        </div>
+                        <button class="text-red-600 p-2"><i class="fas fa-trash-alt"></i></button>
+                    </div>
+                </div>
+
+                <button onclick="mudarTela('tela-home')" class="w-full bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm">Finalizar Pesagem</button>
+            </div>
+
+            <!-- ============================================== -->
+            <!-- 6. TELA DE PESAGEM MANUAL -->
+            <!-- ============================================== -->
+            <div id="tela-pesagem-manual" class="hidden px-4">
+                <div class="flex items-center mb-4 border-b border-gray-300 pb-2">
+                    <button onclick="mudarTela('tela-home')" class="text-gray-600 mr-4 text-xl"><i class="fas fa-arrow-left"></i></button>
+                    <h2 class="text-lg font-bold text-gray-800">PESAGEM MANUAL</h2>
+                </div>
+
+                <div class="bg-[#6A8296] rounded-md p-3 mb-4 shadow-sm text-center">
+                    <p class="text-white font-medium text-xs">Modo Manual Ativado</p>
+                    <p class="text-gray-200 text-[10px]">Automação de balança e scanner desativada.</p>
+                </div>
+
+                <div class="bg-white border border-gray-300 p-4 rounded-md shadow-sm mb-4">
+                    <!-- Busca de Produto -->
+                    <div class="mb-4">
+                        <label class="block text-xs font-bold text-gray-700 mb-1">Buscar Produto</label>
+                        <div class="relative">
+                            <i class="fas fa-search absolute left-3 top-3 text-gray-400 text-sm"></i>
+                            <input type="text" placeholder="Nome ou código..." class="w-full border border-gray-300 rounded p-2 pl-8 text-sm focus:outline-none focus:border-[#1F3B56]">
+                        </div>
+                    </div>
+
+                    <!-- Lançamento Quantidade e Peso -->
+                    <div class="grid grid-cols-2 gap-4 mb-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Quantidade</label>
+                            <input type="number" placeholder="0" class="w-full border border-gray-300 rounded p-2 text-lg text-center font-bold text-gray-800 focus:outline-none focus:border-[#1F3B56]">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Peso (kg)</label>
+                            <input type="number" step="0.1" placeholder="0.0" class="w-full border border-gray-300 rounded p-2 text-lg text-center font-bold text-gray-800 focus:outline-none focus:border-[#1F3B56]">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Botão Adicionar -->
+                <button onclick="animarAdicaoManual(this)" class="w-full bg-[#1F3B56] hover:bg-gray-800 transition text-white font-bold py-3 rounded-md uppercase text-sm mb-3">
+                    <i class="fas fa-plus mr-1"></i> Adicionar Registro
+                </button>
+                <button onclick="mudarTela('tela-home')" class="w-full bg-gray-300 hover:bg-gray-400 transition text-gray-800 font-bold py-3 rounded-md uppercase text-sm">Finalizar</button>
+            </div>
+
+            <!-- ============================================== -->
+            <!-- 7. TELA DE SINCRONIZAÇÃO -->
+            <!-- ============================================== -->
+            <div id="tela-sincronizacao" class="hidden px-4">
+                <div class="flex items-center mb-6">
+                    <button onclick="mudarTela('tela-home')" class="text-gray-600 mr-4 text-xl"><i class="fas fa-arrow-left"></i></button>
+                    <h2 class="text-lg font-bold text-gray-800">SINCRONIZAÇÃO</h2>
+                </div>
+
+                <!-- Enviar Dados -->
+                <div class="bg-white border border-gray-300 rounded-md p-4 mb-4 shadow-sm relative overflow-hidden">
+                    <div id="prog-enviar" class="absolute top-0 left-0 h-1 bg-blue-500 w-0 transition-all duration-[2000ms]"></div>
+                    <h3 class="font-bold text-sm text-gray-800 mb-1"><i class="fas fa-cloud-upload-alt mr-2 text-blue-500"></i>Enviar para Servidor</h3>
+                    <p class="text-xs text-gray-500 mb-3">Envia todas as pesagens salvas localmente para a base na nuvem.</p>
+                    <button id="btn-enviar" onclick="simularSync('enviar')" class="w-full bg-[#1F3B56] text-white py-2 rounded text-xs font-bold uppercase transition-colors">Iniciar Envio</button>
+                </div>
+
+                <!-- Atualizar Local -->
+                <div class="bg-white border border-gray-300 rounded-md p-4 mb-4 shadow-sm relative overflow-hidden">
+                    <div id="prog-baixar" class="absolute top-0 left-0 h-1 bg-green-500 w-0 transition-all duration-[2000ms]"></div>
+                    <h3 class="font-bold text-sm text-gray-800 mb-1"><i class="fas fa-cloud-download-alt mr-2 text-green-500"></i>Atualizar Base Local</h3>
+                    <p class="text-xs text-gray-500 mb-3">Baixa novos lotes, produtos e configurações do servidor.</p>
+                    <button id="btn-baixar" onclick="simularSync('baixar')" class="w-full bg-[#1F3B56] text-white py-2 rounded text-xs font-bold uppercase transition-colors">Baixar Dados</button>
+                </div>
+
+                <!-- Limpar Dados -->
+                <div class="bg-white border border-gray-300 rounded-md p-4 mb-4 shadow-sm relative overflow-hidden">
+                    <h3 class="font-bold text-sm text-red-600 mb-1"><i class="fas fa-trash-alt mr-2"></i>Limpar Dados do App</h3>
+                    <p class="text-xs text-gray-500 mb-3">Apaga todos os registros locais. Faça isso apenas após sincronizar com sucesso.</p>
+                    <button onclick="if(confirm('Tem certeza? Isso apagará tudo.')) alert('Dados limpos com sucesso.')" class="w-full border border-red-600 text-red-600 hover:bg-red-50 py-2 rounded text-xs font-bold uppercase transition-colors">Limpar Tudo</button>
+                </div>
+            </div>
+
+            <!-- ============================================== -->
+            <!-- 8. TELA RELATÓRIOS -->
+            <!-- ============================================== -->
+            <div id="tela-relatorios" class="hidden px-4">
+                <div class="flex items-center mb-4">
+                    <button onclick="mudarTela('tela-home')" class="text-gray-600 mr-4 text-xl"><i class="fas fa-arrow-left"></i></button>
+                    <h2 class="text-lg font-bold text-gray-800">RELATÓRIOS</h2>
+                </div>
+                
+                <p class="text-sm font-bold text-gray-800 mb-1">Pesagens efetuadas</p>
+                <p class="text-[10px] text-gray-500 mb-3">Escolha qual relatório deseja Visualizar / Compartilhar / Excluir</p>
+                
+                <div class="flex gap-2 mb-4">
+                    <input type="text" placeholder="Filtrar lote" class="flex-1 border border-gray-300 p-2 rounded text-xs">
+                    <input type="text" placeholder="Data" class="flex-1 border border-gray-300 p-2 rounded text-xs">
+                </div>
+
+                <div class="bg-white border border-gray-300 rounded-md p-3 mb-2 shadow-sm">
+                    <div class="flex justify-between items-start mb-1">
+                        <span class="text-xs text-gray-800 font-bold">26/02/2026 10:34:35</span>
+                        <input type="radio" name="rel">
+                    </div>
+                    <p class="text-xs text-gray-600">6 animal(is) pesado(s)</p>
+                    <p class="text-xs text-gray-600 mb-2">Lote: TESTE MVC 2</p>
+                    <div class="flex justify-between items-center mt-2 border-t pt-2">
+                        <button class="bg-[#6A8296] text-white text-[10px] px-2 py-1 rounded-full">Detalhado</button>
+                        <span class="text-xs font-bold">(Total 1596,5 kg)</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+        
+        <!-- Indicador Home do iOS -->
+        <div class="absolute bottom-2 w-full flex justify-center z-50">
+            <div class="w-1/3 h-1 bg-gray-300 rounded-full"></div>
+        </div>
+    </div>
+
+    <!-- ============================================== -->
+    <!-- JAVASCRIPT DAS ANIMAÇÕES E NAVEGAÇÃO           -->
+    <!-- ============================================== -->
+    <script>
+        // Função Principal de Navegação
+        function mudarTela(telaAtiva) {
+            const telas = [
+                'tela-home', 
+                'tela-configuracao', 
+                'tela-config-balanca',
+                'tela-config-servidor', 
+                'tela-pesagem', 
+                'tela-pesagem-manual',
+                'tela-sincronizacao', 
+                'tela-relatorios'
+            ];
+            
+            // Esconde todas
+            telas.forEach(tela => {
+                const el = document.getElementById(tela);
+                if (el) el.style.display = 'none';
+            });
+            
+            // Mostra apenas a desejada
+            const target = document.getElementById(telaAtiva);
+            if (target) target.style.display = 'block';
+        }
+
+        // Lógica de Direcionamento de Pesagem (Automática vs Manual)
+        function verificarModoPesagem() {
+            const autoBalanca = document.getElementById('toggle-balanca');
+            const autoScanner = document.getElementById('toggle-scanner');
+            
+            if (autoBalanca && autoScanner) {
+                if (!autoBalanca.checked && !autoScanner.checked) {
+                    mudarTela('tela-pesagem-manual');
+                } else {
+                    mudarTela('tela-pesagem');
+                }
+            } else {
+                mudarTela('tela-pesagem');
+            }
+        }
+
+        // Simula leitura de código de barras
+        function simularLeituraCodigo() {
+            const visorBarcode = document.getElementById('barcode-result');
+            const displayPrincipal = document.getElementById('display-peso-pesagem');
+            
+            visorBarcode.textContent = "Lendo código...";
+            visorBarcode.className = "text-yellow-600 font-mono text-xs mr-2";
+            
+            setTimeout(() => {
+                const pesoLido = (Math.random() * (450 - 200) + 200).toFixed(1);
+                const idProd = Math.floor(100000 + Math.random() * 900000); 
+                
+                visorBarcode.innerHTML = `<span class="font-bold">ID:${idProd}</span> | ${pesoLido}kg`;
+                visorBarcode.className = "text-green-600 font-mono text-xs mr-2 truncate";
+                
+                if (displayPrincipal) {
+                    displayPrincipal.textContent = `${pesoLido} kg`;
+                    displayPrincipal.classList.add('text-green-600');
+                    setTimeout(() => displayPrincipal.classList.remove('text-green-600'), 1000);
+                }
+            }, 1000);
+        }
+
+        // Animação visual ao adicionar pesagem manual
+        function animarAdicaoManual(btnElement) {
+            const textoOriginal = btnElement.innerHTML;
+            btnElement.innerHTML = '<i class="fas fa-check mr-1"></i> Salvo com Sucesso';
+            btnElement.classList.replace('bg-[#1F3B56]', 'bg-green-600');
+            
+            setTimeout(() => {
+                btnElement.innerHTML = textoOriginal;
+                btnElement.classList.replace('bg-green-600', 'bg-[#1F3B56]');
+            }, 1500);
+        }
+
+        // Animação de Sincronização
+        function simularSync(tipo) {
+            const btn = document.getElementById(`btn-${tipo}`);
+            const prog = document.getElementById(`prog-${tipo}`);
+            
+            if(btn.disabled) return;
+            
+            btn.disabled = true;
+            btn.innerText = "Sincronizando...";
+            btn.classList.add("opacity-70");
+            prog.style.width = "100%";
+            
+            setTimeout(() => {
+                btn.innerText = "Concluído!";
+                btn.classList.remove("bg-[#1F3B56]");
+                btn.classList.add("bg-green-600", "opacity-100");
+                
+                setTimeout(() => {
+                    prog.style.width = "0%";
+                    btn.disabled = false;
+                    btn.classList.remove("bg-green-600");
+                    btn.classList.add("bg-[#1F3B56]");
+                    btn.innerText = tipo === 'enviar' ? "Iniciar Envio" : "Baixar Dados";
+                }, 2000);
+                
+            }, 2000);
+        }
+
+        // Animação de Teste do Servidor
+        function animarTesteConexao(btnElement) {
+            const textoOriginal = btnElement.innerHTML;
+            btnElement.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Conectando...';
+            btnElement.classList.replace('text-[#1F3B56]', 'text-gray-600');
+            
+            setTimeout(() => {
+                btnElement.innerHTML = '<i class="fas fa-check text-green-600 mr-1"></i> Sucesso! Conectado.';
+                btnElement.classList.replace('border-[#1F3B56]', 'border-green-600');
+                btnElement.classList.replace('text-gray-600', 'text-green-600');
+                
+                setTimeout(() => {
+                    btnElement.innerHTML = textoOriginal;
+                    btnElement.classList.replace('border-green-600', 'border-[#1F3B56]');
+                    btnElement.classList.replace('text-green-600', 'text-[#1F3B56]');
+                }, 2000);
+            }, 1500);
+        }
+    </script>
+</body>
+</html>

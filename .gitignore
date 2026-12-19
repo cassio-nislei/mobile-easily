@@ -1,0 +1,38 @@
+# Ignora todas as pastas node_modules em qualquer subpasta
+**/node_modules/
+/backend_bkp/
+# Ignorar pastas de backup
+backup/
+backend/backup/
+
+# Ignorar estados de sessão de ferramentas (mostrados no seu log)
+backend/.omc/
+
+# Resolver o erro fatal do arquivo reservado do Windows
+nul
+backend/nul
+backend/.bak-embarque-fix/
+mobile/bck/
+
+# Dependências e builds comuns (opcional, mas recomendado)
+.env
+dist/
+build/
+.DS_Store
+
+# Estado de agentes/ferramentas (não versionar)
+.omc/
+.claude/settings.local.json
+
+# Cache de build (Vite/Expo)
+.vite/
+**/.vite/
+.expo/
+**/.expo/
+
+# Logs de execução
+*.log
+
+# Banco de dados local (dados de sincronismo, não versionar)
+backend/data/
+*.db
