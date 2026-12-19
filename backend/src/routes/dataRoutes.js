@@ -521,6 +521,7 @@ export async function dataRoutes(app) {
           ativo: { type: 'string', enum: ['S', 'N'], description: 'Filtrar por status ativo' },
           busca: { type: 'string', description: 'Busca por descrição, NCM ou CEST' },
           codproduto: { type: 'integer', minimum: 1, description: 'Filtrar por código específico' },
+          codigos: { type: 'string', description: 'Filtrar por múltiplos códigos (separados por vírgula). Ex: 1000,1001,1002' },
           usa_balanca: { type: 'string', enum: ['0', '1'], description: 'Filtrar por uso de balança (1 = usa balança)' },
         },
       },
@@ -567,6 +568,7 @@ export async function dataRoutes(app) {
         ativo,
         busca,
         codproduto,
+        codigos,
         usa_balanca,
       } = request.query;
 
@@ -579,6 +581,17 @@ export async function dataRoutes(app) {
       if (codproduto) {
         where += ' AND codproduto = ?';
         params.push(parseInt(codproduto));
+      }
+
+      if (codigos) {
+        const lista = codigos
+          .split(',')
+          .map((c) => parseInt(c.trim(), 10))
+          .filter((n) => Number.isInteger(n) && n > 0);
+        if (lista.length > 0) {
+          where += ` AND codproduto IN (${lista.map(() => '?').join(',')})`;
+          params.push(...lista);
+        }
       }
 
       if (ativo) {

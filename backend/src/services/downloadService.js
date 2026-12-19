@@ -108,9 +108,27 @@ export class DownloadService {
       }
 
       // ===========================================
-      // PASSO 6: Baixar produtos (c000025) referenciados
+      // PASSO 6: Baixar estoque (c000100) - carga completa
       // ===========================================
-      const codProdutos = [...new Set(itensParaReferencias.map(i => i.codproduto))];
+      // Movido para antes dos produtos para extrair códigos e expandir a lista
+      const estoques = await this.estoqueRepo.getEstoqueParaDownload();
+      logger.info({ syncId, count: estoques.length }, 'Estoque encontrado para download');
+
+      // ===========================================
+      // PASSO 7: Baixar produtos (c000025) referenciados + estoque
+      // ===========================================
+      // REGRA: Produtos vêm de duas fontes:
+      // 1. Itens de pedidos (codProduto dos itens baixados)
+      // 2. Produtos que têm estoque (USA_BALANCA = '1')
+      const codProdutosPedidos = [...new Set(itensParaReferencias.map(i => i.codproduto))];
+      const codProdutosEstoque = [...new Set(estoques.map(e => Number.parseInt(e.codproduto, 10)).filter(c => Number.isFinite(c)))];
+      const codProdutos = [...new Set([...codProdutosPedidos, ...codProdutosEstoque])];
+
+      logger.debug(
+        { syncId, pedidos: codProdutosPedidos.length, estoque: codProdutosEstoque.length, total: codProdutos.length },
+        'Códigos de produto: pedidos + estoque'
+      );
+
       const produtos = await this.produtoRepo.getProdutosByCodigos(codProdutos);
       logger.info({ syncId, count: produtos.length }, 'Produtos encontrados para download');
 
@@ -121,11 +139,8 @@ export class DownloadService {
       }
 
       // ===========================================
-      // PASSO 7: Baixar estoque (c000100) - carga completa
+      // PASSO 8: Inserir estoque no SQLite
       // ===========================================
-      const estoques = await this.estoqueRepo.getEstoqueParaDownload();
-      logger.info({ syncId, count: estoques.length }, 'Estoque encontrado para download');
-
       if (estoques.length > 0) {
         const estoqueInserido = this.estoqueRepo.insertEstoqueBatch(estoques);
         totalRegistros += estoques.length;
